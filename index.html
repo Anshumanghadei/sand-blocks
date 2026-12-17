@@ -36,14 +36,15 @@ background:#244fa8 repeating-conic-gradient(#2b58b4 0 25%,#244fa8 0 50%) 0 0/44p
 <div id="ov"><div><h2>😢 खेल खत्म!</h2><p id="op"></p><button id="rb">⟲ फिर से खेलो</button></div></div>
 <script>
 const GW=50,GH=80,B=5;
-const COL=[null,[232,69,76],[61,139,253],[60,196,124],[245,197,66]];
+// 1: रेड, 2: ब्लू, 3: ग्रीन, 4: गोल्ड, 5: ऑरेंज, 6: पर्पल
+const COL=[null,[232,69,76],[61,139,253],[60,196,124],[255,204,41],[255,132,38],[168,85,247]];
 const SH={I:[[1,1,1,1]],O:[[1,1],[1,1]],T:[[0,1,0],[1,1,1]],L:[[1,0],[1,0],[1,1]],J:[[0,1],[0,1],[1,1]],S:[[0,1,1],[1,1,0]],Z:[[1,1,0],[0,1,1]]};
 const KS=Object.keys(SH),$=id=>document.getElementById(id);
 const cv=$('cv'),ctx=cv.getContext('2d'),nx=$('nx').getContext('2d');
 const oc=document.createElement('canvas'),fc=document.createElement('canvas');
 oc.width=fc.width=GW;oc.height=fc.height=GH;
 const octx=oc.getContext('2d'),fctx=fc.getContext('2d'),img=octx.createImageData(GW,GH),fx=fctx.createImageData(GW,GH);
-let S=6,g,fl,p,np,score,best=0,level,over,fr,dropT,parts,texts,shake,keys={l:0,r:0,d:0};
+let S=6,g,fl,p,np,score,best=0,level,over,fr,dropT,parts,texts,shake,lastColor=0,keys={l:0,r:0,d:0};
 try{best=+localStorage.getItem('sand_best')||0}catch(e){}
 
 let AC;function sfx(f,d,type){try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();const T=AC.currentTime,o=AC.createOscillator(),k=AC.createGain();
@@ -51,24 +52,75 @@ o.type=type||'triangle';o.frequency.setValueAtTime(f,T);o.frequency.exponentialR
 o.connect(k);k.connect(AC.destination);o.start();o.stop(T+d);if(navigator.vibrate)navigator.vibrate(12)}catch(e){}}
 
 const rgb=(c,a)=>'rgba('+c[0]+','+c[1]+','+c[2]+','+(a===undefined?1:a)+')';
-function newP(){const nc=Math.min(4,2+Math.floor((level-1)/2));return{m:SH[KS[Math.random()*7|0]],c:1+(Math.random()*nc|0)}}
+
+function newP(){
+  const totalColors=COL.length-1;
+  let c=1+(Math.random()*totalColors|0);
+  if(c===lastColor&&Math.random()<0.75){
+    c=1+((c+1+(Math.random()*(totalColors-1)|0))%totalColors);
+  }
+  lastColor=c;
+  return{m:SH[KS[Math.random()*7|0]],c};
+}
+
 function rot(m){return m[0].map((_,i)=>m.map(r=>r[i]).reverse())}
+
 function hit(m,x,y){
   for(let r=0;r<m.length;r++)for(let c=0;c<m[0].length;c++)if(m[r][c])for(let j=0;j<B;j++)for(let i=0;i<B;i++){
     const X=x+c*B+i,Y=y+r*B+j;if(X<0||X>=GW||Y>=GH)return true;if(Y>=0&&g[Y*GW+X])return true}
   return false;
 }
-function spawn(){
-  p={m:np.m,c:np.c,x:Math.floor((GW-np.m[0].length*B)/2),y:0};np=newP();drawNext();
-  if(hit(p.m,p.x,p.y)){over=true;best=Math.max(best,score);try{localStorage.setItem('sand_best',best)}catch(e){}
-    $('op').textContent='स्कोर: '+score+'  •  बेस्ट: '+best;$('ov').classList.add('on');sfx(200,.5,'sawtooth')}
+
+function triggerGameOver(){
+  if(over)return;
+  over=true;
+  best=Math.max(best,score);
+  try{localStorage.setItem('sand_best',best)}catch(e){}
+  $('op').textContent='स्कोर: '+score+'  •  बेस्ट: '+best;
+  $('ov').classList.add('on');
+  sfx(200,.5,'sawtooth');
 }
+
+// रेत बिल्कुल ऊपर (y === 0) को छू ले तो गेम ओवर
+function sandReachedTop(){
+  for(let x=0;x<GW;x++){
+    if(g[x] && !fl[x])return true;
+  }
+  return false;
+}
+
+// ब्लॉक को नीचे गिरने की जगह न मिले या आते ही जगह न बचे तो गेम ओवर
+function blockHasNoRoom(){
+  if(hit(p.m,p.x,p.y))return true;
+  if(hit(p.m,p.x,p.y+1)){
+    const canShiftLeft=!hit(p.m,p.x-1,p.y)&&!hit(p.m,p.x-1,p.y+1);
+    const canShiftRight=!hit(p.m,p.x+1,p.y)&&!hit(p.m,p.x+1,p.y+1);
+    if(!canShiftLeft&&!canShiftRight)return true;
+  }
+  return false;
+}
+
+function spawn(){
+  p={m:np.m,c:np.c,x:Math.floor((GW-np.m[0].length*B)/2),y:0};
+  np=newP();
+  drawNext();
+  if(blockHasNoRoom()||sandReachedTop()){
+    triggerGameOver();
+  }
+}
+
 function lock(){
   for(let r=0;r<p.m.length;r++)for(let c=0;c<p.m[0].length;c++)if(p.m[r][c])for(let j=0;j<B;j++)for(let i=0;i<B;i++){
-    const X=p.x+c*B+i,Y=p.y+r*B+j;if(Y>=0)g[Y*GW+X]=(p.c<<2)|(Math.random()*4|0)}
+    const X=p.x+c*B+i,Y=p.y+r*B+j;if(Y>=0&&X>=0&&X<GW&&Y<GH)g[Y*GW+X]=(p.c<<2)|(Math.random()*4|0)}
   for(let k=0;k<16;k++)parts.push({x:p.x+Math.random()*p.m[0].length*B,y:p.y+p.m.length*B-2,vx:(Math.random()-.5)*1.4,vy:-Math.random()*1.2,l:20,c:COL[p.c]});
-  sfx(140,.12);spawn();
+  sfx(140,.12);
+  if(sandReachedTop()){
+    triggerGameOver();
+    return;
+  }
+  spawn();
 }
+
 function sand(){
   const dir=fr&1;
   for(let y=GH-2;y>=0;y--)for(let k=0;k<GW;k++){
@@ -79,14 +131,16 @@ function sand(){
     for(const dx of[d,-d]){const nx2=x+dx;if(nx2<0||nx2>=GW)continue;if(!g[b+dx]&&!g[i+dx]){g[b+dx]=v;g[i]=0;break}}
   }
 }
+
 function detect(){
-  for(let c=1;c<=4;c++){
+  const totalColors=COL.length-1;
+  for(let c=1;c<=totalColors;c++){
     const seen=new Uint8Array(GW*GH),st=[],all=[];let reach=false;
-    for(let y=0;y<GH;y++){const i=y*GW;if(g[i]>>2===c&&!fl[i]){seen[i]=1;st.push(i)}}
+    for(let y=0;y<GH;y++){const i=y*GW;if((g[i]>>2)===c&&!fl[i]){seen[i]=1;st.push(i)}}
     while(st.length){
       const i=st.pop();all.push(i);const x=i%GW,y=(i/GW)|0;if(x===GW-1)reach=true;
       for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=GW||Y>=GH)continue;
-        const j=Y*GW+X;if(!seen[j]&&!fl[j]&&g[j]>>2===c){seen[j]=1;st.push(j)}}
+        const j=Y*GW+X;if(!seen[j]&&!fl[j]&&(g[j]>>2)===c){seen[j]=1;st.push(j)}}
     }
     if(reach){
       let sx=0,sy=0;all.forEach(i=>{fl[i]=42;sx+=i%GW;sy+=(i/GW)|0});
@@ -97,6 +151,7 @@ function detect(){
     }
   }
 }
+
 function step(){
   fr++;
   for(let n=0;n<2;n++)sand();
@@ -106,26 +161,33 @@ function step(){
   texts.forEach(t=>{t.y-=.3;t.l--});texts=texts.filter(t=>t.l>0);
   if(shake>0)shake--;
   if(over)return;
+  if(sandReachedTop()){
+    triggerGameOver();
+    return;
+  }
   if(keys.l&&!hit(p.m,p.x-1,p.y))p.x--;
   if(keys.r&&!hit(p.m,p.x+1,p.y))p.x++;
-  // गिरने की रफ़्तार पहले से थोड़ी धीमी रखी गई है, और लेवल बढ़ने पर धीरे-धीरे बढ़ती है
   const fallSpeed = Math.min(1.15, 0.24 + (level - 1) * 0.045);
   dropT += fallSpeed + (keys.d ? 2.2 : 0);
   while(dropT>=1&&!over){dropT--;if(!hit(p.m,p.x,p.y+1))p.y++;else{lock();dropT=0}}
 }
+
 function rotate(){
   if(over)return;const m=rot(p.m);
   for(const o of[0,-3,3,-6,6,-10,10])if(!hit(m,p.x+o,p.y)){p.m=m;p.x+=o;sfx(380,.08);return}
 }
+
 function blk(c,x,y,s,col){
   c.fillStyle=rgb(col);c.fillRect(x,y,s,s);
   c.fillStyle='rgba(255,255,255,.4)';c.fillRect(x,y,s,3);c.fillRect(x,y,3,s);
   c.fillStyle='rgba(0,0,0,.3)';c.fillRect(x,y+s-3,s,3);c.fillRect(x+s-3,y,3,s);
 }
+
 function drawNext(){
   nx.clearRect(0,0,64,40);const m=np.m,s=12;
   m.forEach((row,r)=>row.forEach((v,c)=>{if(v)blk(nx,(64-m[0].length*s)/2+c*s,(40-m.length*s)/2+r*s,s,COL[np.c])}));
 }
+
 function draw(){
   const d=img.data,f=fx.data,pulse=.5+.5*Math.sin(fr*.5);
   for(let i=0;i<GW*GH;i++){
@@ -157,15 +219,18 @@ function draw(){
   texts.forEach(t=>{ctx.globalAlpha=Math.min(1,t.l/25);ctx.strokeStyle='#000';ctx.fillStyle='#ffe066';ctx.strokeText(t.t,t.x*S,t.y*S);ctx.fillText(t.t,t.x*S,t.y*S)});
   ctx.globalAlpha=1;ctx.restore();
 }
+
 function resize(){
   S=Math.max(3,Math.min(Math.floor((Math.min(innerWidth,460)-28)/GW),Math.floor((innerHeight-250)/GH)));
   cv.width=GW*S;cv.height=GH*S;
 }
+
 function start(){
-  g=new Uint8Array(GW*GH);fl=new Uint8Array(GW*GH);score=0;level=1;over=false;fr=0;dropT=0;parts=[];texts=[];shake=0;
+  g=new Uint8Array(GW*GH);fl=new Uint8Array(GW*GH);score=0;level=1;over=false;fr=0;dropT=0;parts=[];texts=[];shake=0;lastColor=0;
   $('sc').textContent=0;$('lv').textContent='लेवल 1';$('bs').textContent=best;$('ov').classList.remove('on');
   np=newP();spawn();
 }
+
 document.querySelectorAll('.pad button').forEach(b=>{
   const k=b.dataset.k;
   b.addEventListener('pointerdown',e=>{e.preventDefault();b.classList.add('on');if(k==='o')rotate();else keys[k]=1});
